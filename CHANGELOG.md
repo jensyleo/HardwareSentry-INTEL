@@ -5,6 +5,33 @@ All notable changes to this project are documented here. The format loosely foll
 [semantic versioning](https://semver.org/). Everything before 0.2.0 is grouped under 0.1.0,
 the first tagged release.
 
+## [2.2.0] - 2026-12-08
+
+### Added
+
+- **A serial adapter's disconnect notice says which one left.** It now carries the serial number and the
+  serial port it held (e.g. `/dev/cu.usbserial-A6036MXB`), so two identical adapters can be told apart.
+  Both follow the same checkboxes as the connect notice (Settings → Events → USB). Other devices keep
+  the name-only disconnect notice.
+
+## [2.1.1] - 2026-12-08
+
+### Fixed
+
+- **The serial port line was missing after replugging a serial adapter.** macOS can take several seconds
+  to create the `/dev/cu.…` node after the USB device appears; the notice now waits up to six seconds
+  for it, on both arrival paths (it is held only for serial adapters that have no port yet).
+
+## [2.1.0] - 2026-12-08
+
+### Added
+
+- **Serial adapters now say which port they became.** The "USB Serial/Debug Adapter Connected" notice
+  gains a "Serial port" line with the `/dev/cu.…` path macOS assigned, so it can be pasted straight into
+  a terminal program. On by default; switch it off in Settings → Events → USB under "Include in the
+  message". It is read from the registry only; nothing is opened or touched. The notice waits up to two seconds for
+  macOS to create the port, and hubs upstream of the adapter never claim it.
+
 ## [2.0.2] - 2026-12-02
 
 ### Fixed

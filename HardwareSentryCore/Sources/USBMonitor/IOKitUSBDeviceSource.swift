@@ -194,6 +194,19 @@ private final class RegistryWatcher: @unchecked Sendable {
         }
     }
 
+    /// Serial ports of attached serial adapters, by identity: by the time an adapter's departure
+    /// is read, its `/dev/cu.…` node is already gone from the registry.
+    private var serialPortsByKey: [String: [String]] = [:]
+
+    /// Called for every arrival, on any path, with the device as it is finally announced.
+    private func noteAttached(_ device: USBDevice) {
+        guard !device.detail.serialPorts.isEmpty,
+              let key = Self.identity(vendorID: device.detail.vendorID, productID: device.detail.productID,
+                                      locationID: device.detail.locationID) else { return }
+        if serialPortsByKey.count >= 64 { serialPortsByKey.removeAll() }
+        serialPortsByKey[key] = device.detail.serialPorts
+    }
+
     private func forgetMediumType(for key: String) -> String? {
         resolvedMediumTypesOrder.removeAll { $0 == key }
         return resolvedMediumTypes.removeValue(forKey: key)
@@ -323,6 +336,9 @@ private final class RegistryWatcher: @unchecked Sendable {
                 if detail.mediumType == nil {
                     detail = detail.withMediumType(cachedMedium)
                 }
+                if detail.serialPorts.isEmpty, let key, let ports = serialPortsByKey.removeValue(forKey: key) {
+                    detail = detail.withSerialPorts(ports)
+                }
 
                 continuation.yield(.detached(USBDevice(
                     name: device.name,
@@ -392,6 +408,7 @@ private final class RegistryWatcher: @unchecked Sendable {
                         if let key, let medium = device.detail.mediumType {
                             queue.async { [weak self] in self?.rememberMediumType(medium, for: key) }
                         }
+                        self?.queue.async { self?.noteAttached(enriched) }
                         continuation.yield(.attached(enriched))
                         queue.async { [weak self] in self?.pendingEnrichments.removeValue(forKey: taskID) }
                     }
@@ -430,6 +447,7 @@ private final class RegistryWatcher: @unchecked Sendable {
                             interfaceClasses: device.interfaceClasses,
                             detail: device.detail.withHIDUsage(page: usage?.page, usage: usage?.usage)
                         )
+                        self?.queue.async { self?.noteAttached(enriched) }
                         continuation.yield(.attached(enriched))
                         queue.async { [weak self] in self?.pendingEnrichments.removeValue(forKey: taskID) }
                     }
@@ -437,6 +455,38 @@ private final class RegistryWatcher: @unchecked Sendable {
                     continue
                 }
 
+                // A serial adapter's `/dev/cu.…` node is published by the serial driver a
+                // moment after the USB device itself (seen live, 2026-12-08: the notice
+                // went out without it on a replug). Wait for it (the replug case took longer than 2s), then announce.
+                if device.kind == .serialAdapter, device.detail.serialPorts.isEmpty {
+                    let continuation = self.continuation
+                    let queue = self.queue
+                    let taskID = UUID()
+                    let task = Task.detached { [weak self] in
+                        let ports = await Self.enrichedSerialPorts(
+                            vendorID: device.detail.vendorID, productID: device.detail.productID,
+                            locationID: device.detail.locationID
+                        )
+                        guard !Task.isCancelled else { return }
+                        let enriched = ports.isEmpty ? device : USBDevice(
+                            name: device.name,
+                            vendorName: device.vendorName,
+                            isHub: device.isHub,
+                            deviceClass: device.deviceClass,
+                            deviceSubClass: device.deviceSubClass,
+                            deviceProtocol: device.deviceProtocol,
+                            interfaceClasses: device.interfaceClasses,
+                            detail: device.detail.withSerialPorts(ports)
+                        )
+                        self?.queue.async { self?.noteAttached(enriched) }
+                        continuation.yield(.attached(enriched))
+                        queue.async { [weak self] in self?.pendingEnrichments.removeValue(forKey: taskID) }
+                    }
+                    pendingEnrichments[taskID] = task
+                    continue
+                }
+
+                noteAttached(device)
                 continuation.yield(.attached(device))
                 continue
             }
@@ -526,7 +576,27 @@ private final class RegistryWatcher: @unchecked Sendable {
                         )
                     }
                 }
-                continuation.yield(.attached(enriched))
+                // Same wait as the first-read path above: a serial adapter that reaches here
+                // (class not yet readable on a replug) publishes its `/dev/cu.…` node later.
+                if enriched.kind == .serialAdapter, enriched.detail.serialPorts.isEmpty {
+                    let ports = await Self.enrichedSerialPorts(
+                        vendorID: vendorID, productID: productID, locationID: locationID
+                    )
+                    if !ports.isEmpty {
+                        enriched = USBDevice(
+                            name: enriched.name,
+                            vendorName: enriched.vendorName,
+                            isHub: enriched.isHub,
+                            deviceClass: enriched.deviceClass,
+                            deviceSubClass: enriched.deviceSubClass,
+                            deviceProtocol: enriched.deviceProtocol,
+                            interfaceClasses: enriched.interfaceClasses,
+                            detail: enriched.detail.withSerialPorts(ports)
+                        )
+                    }
+                }
+                self?.queue.async { self?.noteAttached(enriched) }
+                        continuation.yield(.attached(enriched))
                 queue.async { [weak self] in self?.pendingEnrichments.removeValue(forKey: taskID) }
             }
             pendingEnrichments[taskID] = task
@@ -701,6 +771,27 @@ private final class RegistryWatcher: @unchecked Sendable {
     /// `IOHIDDevice` object rather than the disk description. A device that stays this
     /// way past `enrichedHIDUsage`'s own deadline is left exactly `.hid` — the honest,
     /// original answer, not a wrong specific guess.
+    /// Polls (up to ~6s) for the serial ports of the same device, re-finding it by identity each time.
+    private static func enrichedSerialPorts(
+        vendorID: UInt16?, productID: UInt16?, locationID: UInt32?
+    ) async -> [String] {
+        for _ in 0..<120 {
+            var iterator: io_iterator_t = 0
+            if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(Self.deviceClass), &iterator) == KERN_SUCCESS {
+                defer { IOObjectRelease(iterator) }
+                while case let candidate = IOIteratorNext(iterator), candidate != 0 {
+                    defer { IOObjectRelease(candidate) }
+                    guard uint16(candidate, "idVendor") == vendorID, uint16(candidate, "idProduct") == productID,
+                          uint32(candidate, "locationID") == locationID else { continue }
+                    let ports = serialPorts(candidate)
+                    if !ports.isEmpty { return ports }
+                }
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return []
+    }
+
     private static func isUnresolvedHIDUsage(_ device: USBDevice) -> Bool {
         device.kind == .hid && device.detail.hidUsagePage == nil
     }
@@ -830,6 +921,9 @@ private final class RegistryWatcher: @unchecked Sendable {
             mediumType: isHub ? nil : Self.storageMedium(service).medium,
             massStorageHint: isHub ? nil : Self.massStorageHint(service),
             serialNumber: string(service, "USB Serial Number") ?? string(service, kUSBSerialNumberString),
+            // A hub's subtree holds whatever is plugged into it, so a hub would otherwise
+            // claim its downstream adapter's port (seen live, 2026-12-08).
+            serialPorts: (isHub || byte(service, "bDeviceClass") == 9) ? [] : Self.serialPorts(service),
             releaseVersion: uint16(service, "bcdDevice"),
             locationID: uint32(service, "locationID"),
             configurationCount: number(service, "bNumConfigurations"),
@@ -1026,6 +1120,22 @@ private final class RegistryWatcher: @unchecked Sendable {
             service, key as CFString, kCFAllocatorDefault, 0
         )?.takeRetainedValue() as? NSNumber else { return nil }
         return UInt8(truncatingIfNeeded: number.intValue)
+    }
+
+    /// Callout paths of the serial ports under a USB device (`IOSerialBSDClient`), sorted.
+    private static func serialPorts(_ service: io_service_t) -> [String] {
+        var iterator: io_iterator_t = 0
+        guard IORegistryEntryCreateIterator(
+            service, kIOServicePlane, IOOptionBits(kIORegistryIterateRecursively), &iterator
+        ) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var found: [String] = []
+        var depth = 0
+        while case let child = IOIteratorNext(iterator), child != 0, depth < 64 {
+            defer { IOObjectRelease(child); depth += 1 }
+            if let path = string(child, "IOCalloutDevice") { found.append(path) }
+        }
+        return found.sorted()
     }
 
     private static func string(_ service: io_service_t, _ key: String) -> String? {

@@ -160,7 +160,8 @@ public actor USBMonitor: Monitor {
                     .field(USBField.tunnel.rawValue, "Connection", device.detail.tunnelNote),
                     // No label: it is a warning sentence, not a value with a name.
                     .field(USBField.failedPower.rawValue, device.detail.failedPowerNote),
-                    .field(USBField.portInfo.rawValue, "Port", device.detail.portNote)
+                    .field(USBField.portInfo.rawValue, "Port", device.detail.portNote),
+                    .field(USBField.serialPort.rawValue, "Serial port", device.detail.serialPortNote)
                 ]),
                 icon: .asset(device.iconBaseName ?? "USB-On", in: .module),
                 iconKind: device.kind?.iconKind ?? USBDeviceKind.genericIconKind,
@@ -182,7 +183,14 @@ public actor USBMonitor: Monitor {
                 // The name alone. Every detail line describes a device that is present —
                 // its speed, its power draw, what is inside it — and none of it means
                 // anything about one that has just left.
-                body: device.name,
+                body: device.kind == .serialAdapter
+                    ? await context.body([
+                        .always(device.name),
+                        // Which of several identical adapters left, and which port it held.
+                        .field(USBField.serialNumber.rawValue, "Serial", device.detail.serialNumber),
+                        .field(USBField.serialPort.rawValue, "Serial port", device.detail.serialPortNote)
+                    ])
+                    : device.name,
                 icon: .asset(device.disconnectedIconName, in: .module),
                 iconKind: device.kind?.iconKind ?? USBDeviceKind.genericIconKind,
                 iconModel: DeviceIconModel.string(
