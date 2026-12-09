@@ -113,7 +113,7 @@ struct CloseWindowCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .saveItem) {
             Button("Close Window") {
-                NSApplication.shared.keyWindow?.performClose(nil)
+                Task { @MainActor in NSApplication.shared.keyWindow?.performClose(nil) }
             }
             .keyboardShortcut("w", modifiers: .command)
         }
