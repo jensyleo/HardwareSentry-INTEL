@@ -110,6 +110,20 @@ application-agnostic, so it can serve other applications too. This application d
 It draws the self-made banners, themes, quiet hours, the corner for each module and the optional grouping of
 notices that arrive together, runs the dispatcher and its middleware pipeline, and stores the preferences.
 
+## Intel build (x86_64, macOS 13+)
+
+This repository is the Intel variant of [HardwareSentry](https://github.com/jensyleo/HardwareSentry) (Apple Silicon, macOS 15, Swift 6). It tracks upstream releases and keeps the differences below.
+
+- Deployment target macOS 13.0, Swift language mode 5 (Xcode 15.2 builds it); `swift-tools-version` 5.9.
+- `@Observable`/`@Bindable` (macOS 14) become `ObservableObject`/`@Published`/`@ObservedObject`; `withObservationTracking` in `AppDelegate` becomes Combine `objectWillChange` sinks.
+- SignalCore is vendored in `Vendor/SignalCore` with the same backports (upstream it needs macOS 15).
+- Backports: `MainActor.assumeIsolated`, `ContentUnavailableView` (`EmptyStateView`), `Color.resolve`, `NSApplication.activate()`, two-argument `onChange(of:)`, AVCaptureDevice notifications and types, `CWPHYMode.mode11be` (by raw value).
+- Features that need macOS 14/15 hardware APIs are skipped on older systems (background replacement effect, Continuity Camera type).
+- Build: `xcodebuild -project HardwareSentry.xcodeproj -scheme HardwareSentry -configuration Release -arch x86_64 build`
+- The default icon source is **App** (the application's own artwork); System stays one click away per module in the Icons tab.
+- The Settings window does not open at launch: macOS 13 opens SwiftUI `Window` scenes automatically, so it is closed again within the first 4 seconds unless you asked for it.
+- "Start at login" uses `SMAppService` plus an auto-heal: your choice is stored as an intent, and at launch the running binary is re-registered if the intent is on but its status is not enabled. Ad-hoc rebuilds change the code signature, so a stale Login Items entry from an earlier build must be removed once by hand in System Settings ▸ General ▸ Login Items.
+
 ## Parity
 
 HardwareSentry is a rewrite, not a port: no code is shared with the application it replaces, and the
