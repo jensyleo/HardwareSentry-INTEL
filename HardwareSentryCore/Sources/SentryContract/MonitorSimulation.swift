@@ -11,4 +11,10 @@ public enum MonitorSimulation: Sendable, Equatable {
     case lowDiskSpace(freePercent: Int)
     /// A Wi-Fi network heard at `rssi` dBm.
     case wifiSignal(rssi: Int)
+    /// A Bluetooth accessory whose battery is at `percent`: the notice for whichever level that falls in.
+    /// A battery notice at `percent` for a device of `kind` (a `BluetoothDeviceKind` raw value);
+    /// an empty `device` makes up a name from the kind.
+    case bluetoothBattery(percent: Int, device: String, kind: String)
+    /// Walks one device down through its Warning, Alert and Critical levels, a couple of seconds apart.
+    case bluetoothBatterySweep(device: String, kind: String)
 }

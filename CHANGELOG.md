@@ -5,6 +5,74 @@ All notable changes to this project are documented here. The format loosely foll
 [semantic versioning](https://semver.org/). Everything before 0.2.0 is grouped under 0.1.0,
 the first tagged release.
 
+## [2.5.1] - 2026-12-14
+
+### Fixed
+
+- **The battery preview is simpler.** One menu, without a label, lists your accessories and a made-up one
+  of each type; the percentage slider, the Simulate button and the Part menu are gone. The reference
+  picture follows the last level pressed, and Warning, Alert and Critical fire each level at its exact
+  percentage.
+
+## [2.5.0] - 2026-12-14
+
+### Added
+
+- **Low-battery notices for AirPods and other earbuds.** A connected pair that the system registry does
+  not cover is read through the same undocumented Bluetooth selectors the device details already use, and
+  each part is watched on its own: "AirPods — Left", "— Right" and "— Case", with the same
+  Warning / Alert / Critical levels, timers, colours and per-device overrides as any accessory. A part
+  that does not answer is simply skipped. These selectors are not public API: each call is guarded and
+  checked against its declared return type, so a macOS release that drops them costs the notices, never a
+  crash.
+- **A fuller battery preview.** Simulate now lets you pick the device (a made-up one or any accessory
+  reporting a battery, which is then judged by its own levels), its type (every Bluetooth kind, so each
+  picture can be seen), and the part (whole, left, right, case). Warning, Alert and Critical buttons fire
+  that level at its exact percentage, and "All three in turn" walks the device down through the three
+  levels a couple of seconds apart. A reference picture shows the notice live at the chosen charge.
+
+## [2.4.0] - 2026-12-14
+
+### Added
+
+- **Battery levels for a single device.** Under Settings → Notifications → Bluetooth → Battery, "Levels
+  for one device" lists the accessories reporting a battery. Switching one on gives it its own Warning,
+  Alert and Critical percentages (a mouse at 15 %, a keyboard at 25 %, say); every other device keeps the
+  global levels. Colours and repeat times stay the global ones.
+
+## [2.3.1] - 2026-12-14
+
+### Changed
+
+- **The three battery levels are now called Warning, Alert and Critical** (they were yellow, orange and red;
+  those remain the default colours). Notices read "Battery Low", "Battery Very Low" and "Battery Critical".
+- **Battery notices use the application's own artwork.** The picture is the device's own icon (mouse,
+  keyboard, headphones, controller… every Bluetooth device type) with the glass battery beside it, filled
+  to the real charge in the level's colour. The list in Settings → Icons shows the generic Bluetooth
+  picture with the battery for each level, instead of the connected-device picture with its green tick.
+
+### Added
+
+- **Preview the battery notices.** Settings → Notifications → Bluetooth → Battery has a slider and a
+  Simulate button that raise the notice a mouse at that charge would get, with your levels, colours and
+  picture, so all three can be seen without waiting for a real battery to run down. Nothing on the Mac
+  changes.
+
+## [2.3.0] - 2026-12-14
+
+### Added
+
+- **Low-battery notices for Bluetooth accessories, with three configurable levels.** A keyboard, mouse,
+  trackpad, headset or controller that reports its battery is announced as it falls to each of three
+  levels: yellow (25 % by default), orange (10 %) and red (5 %). The percentages are set under
+  Settings → Notifications → Bluetooth → Battery, laid out as a table (level, colour, percentage, repeat
+  time), and are kept in descending order; each level can also be switched off in the Icons tab. A device speaks when it reaches a level and, while it stays there, again after that level's own
+  timer (60 min for yellow, 30 for orange and 10 for red by default; 0 says it once). It is armed
+  again once it has charged back a few points above the level. Red is styled as critical. Each level has its own colour (yellow, orange and red by default),
+  drawn as a battery mark on the notice's picture and changeable with a colour picker beside its
+  percentage, with a button to restore the defaults.
+  Batteries are read about once a minute from the system registry; nothing is sent to the device.
+
 ## [2.2.1] - 2026-12-08
 
 ### Fixed

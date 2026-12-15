@@ -1,4 +1,5 @@
 import AppKit
+import BluetoothMonitor
 import SentryContract
 import SignalCore
 import SwiftUI
@@ -567,6 +568,49 @@ private struct ModuleDetail: View {
                 }
             }
 
+            if module.category.rawValue == "Bluetooth", title == "Battery" {
+                Section("Battery levels") {
+                    Text("Keyboards, mice, trackpads, headphones and controllers that report a battery are announced when they fall to each level below, and again on that level\u{2019}s timer while they stay there.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
+                        GridRow {
+                            Text("Level").gridColumnAlignment(.leading)
+                            Text("Colour")
+                            Text("Notify at or below")
+                            Text("Repeat every")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        Divider().gridCellColumns(4)
+                        batteryRow("Warning", percent: $tuning.batteryYellow, range: 3...99, rgb: $tuning.batteryYellowRGB, repeatMinutes: $tuning.batteryYellowRepeat)
+                        batteryRow("Alert", percent: $tuning.batteryOrange, range: 2...98, rgb: $tuning.batteryOrangeRGB, repeatMinutes: $tuning.batteryOrangeRepeat)
+                        batteryRow("Critical", percent: $tuning.batteryRed, range: 1...97, rgb: $tuning.batteryRedRGB, repeatMinutes: $tuning.batteryRedRepeat)
+                    }
+
+                    HStack {
+                        Button("Restore default colours") { tuning.resetBatteryColors() }
+                        Spacer()
+                    }
+
+                    BatteryDeviceLevels(tuning: tuning)
+
+                    BatterySimulator(simulate: simulate, tuning: tuning)
+
+                    Text("Repeat every \u{201C}Once\u{201D} says it a single time. A level can be switched off with its checkbox in the Icons tab. Batteries are read about once a minute.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !(tuning.batteryYellow > tuning.batteryOrange && tuning.batteryOrange > tuning.batteryRed) {
+                        Text("Warning must be above Alert, and Alert above Critical. Using \(tuning.batteryThresholds.yellow)% / \(tuning.batteryThresholds.orange)% / \(tuning.batteryThresholds.red)% until fixed.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
             if module.category.rawValue == "Bluetooth", title == titles.first {
                 Section("Game controllers") {
                     Toggle("Announce controllers Gamepad Monitor also reports", isOn: $tuning.notifiesBluetoothGamepadDevices)
@@ -711,6 +755,40 @@ private struct ModuleDetail: View {
 
     /// A labelled slider with its own explanation under it, the way the original lays
     /// these out.
+    private static func describeMinutes(_ m: Int) -> String {
+        m % 60 == 0 && m >= 60 ? "\(m / 60) h" : "\(m) min"
+    }
+
+    /// One battery level, as a row of the table: its name, colour, percentage and repeat time.
+    @ViewBuilder
+    private func batteryRow(_ name: String, percent: Binding<Int>, range: ClosedRange<Int>, rgb: Binding<[Double]>, repeatMinutes: Binding<Int>) -> some View {
+        let color = Color(.sRGB, red: rgb.wrappedValue[0], green: rgb.wrappedValue[1], blue: rgb.wrappedValue[2])
+        GridRow {
+            HStack(spacing: 6) {
+                Image(systemName: "battery.25percent").foregroundStyle(color)
+                Text(name).fontWeight(.medium)
+            }
+            ColorPicker("", selection: Binding(
+                get: { color },
+                set: { new in
+                    if let c = NSColor(new).usingColorSpace(.sRGB) {
+                        rgb.wrappedValue = [Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)]
+                    }
+                }
+            ), supportsOpacity: false)
+            .labelsHidden()
+            HStack(spacing: 4) {
+                Text("\(percent.wrappedValue)%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                Stepper("", value: percent, in: range).labelsHidden()
+            }
+            HStack(spacing: 4) {
+                Text(repeatMinutes.wrappedValue == 0 ? "Once" : Self.describeMinutes(repeatMinutes.wrappedValue))
+                    .monospacedDigit().frame(width: 52, alignment: .trailing)
+                Stepper("", value: repeatMinutes, in: 0...1440, step: 5).labelsHidden()
+            }
+        }
+    }
+
     private func slider(
         _ title: String,
         value: Binding<Double>,
@@ -1070,6 +1148,175 @@ private struct ValueSimulator: View {
         Text(text + " Nothing on this Mac changes, and what the application believes about the real state is left alone.")
             .font(.caption)
             .foregroundStyle(.secondary)
+    }
+}
+
+/// Shows the battery notice at a chosen percentage, using the levels, colours and picture as configured.
+/// Lets one device use its own percentages instead of the global ones.
+private struct BatteryDeviceLevels: View {
+    @Bindable var tuning: MonitorTuningModel
+    @State private var present: [BluetoothBatteryReading] = []
+
+    private var names: [String] {
+        Array(Set(present.map(\.name)).union(tuning.batteryDevices.keys)).sorted()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Levels for one device").font(.subheadline.weight(.semibold))
+            Text("A mouse and a keyboard rarely need the same warning. Give a device its own percentages; colours and repeat times stay as above.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if names.isEmpty {
+                Text("No Bluetooth accessory is reporting a battery right now.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(names, id: \.self) { name in row(name) }
+            HStack {
+                Button("Refresh devices") { Task { present = await SystemBluetoothBatterySource().readings() } }
+                Spacer()
+            }
+        }
+        .task { present = await SystemBluetoothBatterySource().readings() }
+    }
+
+    @ViewBuilder
+    private func row(_ name: String) -> some View {
+        let custom = tuning.batteryDevices[name]
+        let percent = present.first { $0.name == name }?.percent
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(
+                get: { custom != nil },
+                set: { on in
+                    if on {
+                        let g = tuning.batteryThresholds
+                        tuning.batteryDevices[name] = [g.yellow, g.orange, g.red]
+                    } else {
+                        tuning.batteryDevices[name] = nil
+                    }
+                }
+            )) {
+                Text(name).fontWeight(.medium) + Text(percent.map { "  \($0)%" } ?? "  (not connected)").foregroundStyle(.secondary)
+            }
+            if let c = custom, c.count == 3 {
+                HStack(spacing: 16) {
+                    stepper("Warning", index: 0, name: name, value: c[0], range: 3...99)
+                    stepper("Alert", index: 1, name: name, value: c[1], range: 2...98)
+                    stepper("Critical", index: 2, name: name, value: c[2], range: 1...97)
+                }
+                .padding(.leading, 20)
+            }
+        }
+    }
+
+    private func stepper(_ label: String, index: Int, name: String, value: Int, range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text("\(value)%").monospacedDigit().frame(width: 40, alignment: .trailing)
+            Stepper("", value: Binding(
+                get: { value },
+                set: { new in
+                    guard var c = tuning.batteryDevices[name], c.count == 3 else { return }
+                    c[index] = new
+                    tuning.batteryDevices[name] = c
+                }
+            ), in: range).labelsHidden()
+        }
+    }
+}
+
+private struct BatterySimulator: View {
+    let simulate: (MonitorSimulation) -> Void
+    @Bindable var tuning: MonitorTuningModel
+    @State private var devices: [BluetoothBatteryReading] = []
+    @State private var level = BatteryLevel.orange
+    @State private var kind = BluetoothDeviceKind.mouse
+    @State private var device = ""
+
+    /// A real accessory by name, or "" for a made-up one of `kind`.
+    private var deviceName: String { device }
+
+    /// One choice for what is simulated: a real accessory by name, or a made-up one of a type
+    /// (tagged with a leading "~"). A real accessory brings its own type.
+    private var choice: Binding<String> {
+        Binding(
+            get: { device.isEmpty ? "~" + kind.rawValue : device },
+            set: { value in
+                if value.hasPrefix("~") {
+                    device = ""
+                    kind = BluetoothDeviceKind(rawValue: String(value.dropFirst())) ?? kind
+                } else {
+                    device = value
+                    if let k = devices.first(where: { $0.name == value })?.kind { kind = k }
+                }
+            }
+        )
+    }
+
+    private var thresholds: BatteryThresholds { tuning.batteryThresholds.resolved(for: deviceName) }
+
+    private func percentFor(_ level: BatteryLevel) -> Int {
+        switch level {
+        case .yellow: return thresholds.yellow
+        case .orange: return thresholds.orange
+        case .red: return thresholds.red
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Preview").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+
+            HStack(alignment: .center, spacing: 16) {
+                // The reference picture: the notice as it would look at the selected level.
+                Group {
+                    if let image = BatteryPreview.noticeImage(kind: kind, thresholds: thresholds, percent: percentFor(level)) {
+                        Image(nsImage: image).resizable().scaledToFit()
+                    }
+                }
+                .frame(width: 84, height: 84)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("", selection: choice) {
+                        if !devices.isEmpty {
+                            Section("Your accessories") {
+                                ForEach(devices, id: \.name) { Text($0.name).tag($0.name) }
+                            }
+                        }
+                        Section("Made-up") {
+                            ForEach(BluetoothDeviceKind.allCases, id: \.self) {
+                                Text($0.rawValue.capitalized).tag("~" + $0.rawValue)
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minWidth: 200, maxWidth: 320, alignment: .leading)
+                    Text("\(level.settingsTitle) level \u{2014} \(percentFor(level))%")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack {
+                Button("Warning (\(percentFor(.yellow))%)") { fire(.yellow) }
+                Button("Alert (\(percentFor(.orange))%)") { fire(.orange) }
+                Button("Critical (\(percentFor(.red))%)") { fire(.red) }
+                Button("All three in turn") { simulate(.bluetoothBatterySweep(device: deviceName, kind: kind.rawValue)) }
+                Spacer()
+            }
+            .task { devices = await SystemBluetoothBatterySource().readings().sorted { $0.name < $1.name } }
+
+            Text("Shows the notice for the chosen device at a level\u{2019}s exact percentage (a real accessory uses its own levels). Nothing on this Mac changes.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func fire(_ level: BatteryLevel) {
+        self.level = level
+        simulate(.bluetoothBattery(percent: percentFor(level), device: deviceName, kind: kind.rawValue))
     }
 }
 
