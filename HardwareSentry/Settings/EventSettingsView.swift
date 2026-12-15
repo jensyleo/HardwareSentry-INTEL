@@ -1154,7 +1154,7 @@ private struct ValueSimulator: View {
 /// Shows the battery notice at a chosen percentage, using the levels, colours and picture as configured.
 /// Lets one device use its own percentages instead of the global ones.
 private struct BatteryDeviceLevels: View {
-    @Bindable var tuning: MonitorTuningModel
+    @ObservedObject var tuning: MonitorTuningModel
     @State private var present: [BluetoothBatteryReading] = []
 
     private var names: [String] {
@@ -1196,7 +1196,7 @@ private struct BatteryDeviceLevels: View {
                     }
                 }
             )) {
-                Text(name).fontWeight(.medium) + Text(percent.map { "  \($0)%" } ?? "  (not connected)").foregroundStyle(.secondary)
+                Text(name).fontWeight(.medium) + Text(percent.map { "  \($0)%" } ?? "  (not connected)").foregroundColor(.secondary)
             }
             if let c = custom, c.count == 3 {
                 HStack(spacing: 16) {
@@ -1227,7 +1227,7 @@ private struct BatteryDeviceLevels: View {
 
 private struct BatterySimulator: View {
     let simulate: (MonitorSimulation) -> Void
-    @Bindable var tuning: MonitorTuningModel
+    @ObservedObject var tuning: MonitorTuningModel
     @State private var devices: [BluetoothBatteryReading] = []
     @State private var level = BatteryLevel.orange
     @State private var kind = BluetoothDeviceKind.mouse
