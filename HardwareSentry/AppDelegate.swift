@@ -45,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        launchDate = Date()
         general.healStartAtLogin()
         // On macOS 13 SwiftUI does not reliably call `onDisappear` when the settings window is
         // closed with ⌘W, so the app stayed `.regular` (Dock icon, menu bar) afterwards. Follow
@@ -59,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard (note.object as? NSWindow)?.identifier?.rawValue == HardwareSentryApp.settingsWindowID else { return }
             Task { @MainActor [weak self] in
                 guard let self, !self.general.isSettingsWindowOpen,
-                      Date().timeIntervalSince(self.launchDate) >= 4 || self.userAskedForSettings else { return }
+                      self.userAskedForSettings else { return }
                 self.general.settingsWindowOpened()
             }
         }
@@ -452,13 +451,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Handed in by the scene, which is the only thing that can open a SwiftUI `Window`.
     var openSettingsWindow: (() -> Void)?
 
-    private var launchDate = Date()
-
     /// A SwiftUI `Window` scene opens by itself at launch on macOS 13 (the "do not open at
     /// launch" option arrived in 15). The settings window should only appear when asked for,
-    /// so one that shows up in the first seconds is closed again, unseen by the policy logic.
+    /// however long after launch macOS gets round to showing it (at login that can be a while),
+    /// so any that shows up unasked is closed again, unseen by the policy logic.
     func settingsViewAppeared() {
-        if Date().timeIntervalSince(launchDate) < 4, !userAskedForSettings {
+        if !userAskedForSettings {
             DispatchQueue.main.async {
                 NSApplication.shared.windows.first(where: { $0.identifier?.rawValue == HardwareSentryApp.settingsWindowID })?.close()
             }

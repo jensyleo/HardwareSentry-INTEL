@@ -29,7 +29,7 @@ struct HardwareSentryApp: App {
 
             Divider()
 
-            SettingsButton()
+            SettingsButton(willOpen: { delegate.userAskedForSettings = true })
 
             Divider()
 
@@ -153,10 +153,13 @@ private struct HelpButton: View {
 /// was already looking at.
 ///
 private struct SettingsButton: View {
+    /// Says the person asked, so the window is not taken for the one macOS opens by itself.
+    let willOpen: () -> Void
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Settings…") {
+            willOpen()
             openWindow(id: HardwareSentryApp.settingsWindowID)
             NSApp.activate(ignoringOtherApps: true)
         }
