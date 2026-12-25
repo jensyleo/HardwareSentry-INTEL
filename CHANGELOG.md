@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format loosely foll
 [semantic versioning](https://semver.org/). Everything before 0.2.0 is grouped under 0.1.0,
 the first tagged release.
 
+## [2.5.2] - 2026-12-24
+
+### Fixed
+
+- **The Settings window opened at login (Intel build).** It was only closed if it appeared within 4
+  seconds of launch; it is now closed whenever nobody asked for it.
+
 ## [2.5.1] - 2026-12-14
 
 ### Fixed
